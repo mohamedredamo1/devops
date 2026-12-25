@@ -1,0 +1,50 @@
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: postgresql://todo:${POSTGRES_PASSWORD:-localdemo}@db:5432/todo
+      OTEL_SDK_DISABLED: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+    labels: { logs: "true" }
+    depends_on:
+      db: { condition: service_healthy }
+      jaeger: { condition: service_started }
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: todo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdemo}
+      POSTGRES_DB: todo
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "todo"]
+      interval: 3s
+      retries: 20
+    volumes: [dbdata:/var/lib/postgresql/data]
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes: [./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+  loki:
+    image: grafana/loki:3.7.8
+  alloy:
+    image: grafana/alloy:v1.22.0
+    command: run /etc/alloy/config.alloy
+    volumes:
+      - ./observability/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+  jaeger:
+    image: jaegertracing/jaeger:2.22.0
+    ports: ["127.0.0.1:16686:16686"]
+  grafana:
+    image: grafana/grafana:13.3.3
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+volumes:
+  dbdata:

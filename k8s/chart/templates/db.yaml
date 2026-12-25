@@ -1,0 +1,12 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Release.Name }}-db
+spec:
+  instances: {{ .Values.db.instances }}
+  storage:
+    size: {{ .Values.db.storage }}
+  bootstrap:
+    initdb:
+      database: todo
+      owner: todo

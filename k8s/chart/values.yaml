@@ -1,0 +1,5 @@
+image: todo:1
+replicas: 3
+db:
+  instances: 2   # 1 primary + 1 replica
+  storage: 1Gi

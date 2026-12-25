@@ -1,0 +1,38 @@
+name: ci-cd
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  build-test-scan-deploy:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # dokku needs the full history
+
+      # security check 1: secrets in the whole git history
+      - name: Secret scan (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
+
+      - name: Build image
+        run: docker build -t todo:${{ github.sha }} .
+
+      - name: Test
+        run: |
+          docker run --rm -u root -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 todo:${{ github.sha }} \
+            sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider"
+
+      # security check 2: vulnerabilities in the image.
+      # Version pinned on purpose: some Trivy releases were compromised in March 2026.
+      - name: Vulnerability scan (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.69.3 \
+            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 todo:${{ github.sha }}
+
+      - name: Deploy to Dokku
+        env:
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=accept-new
+        run: git push dokku@127.0.0.1:todo HEAD:refs/heads/main
